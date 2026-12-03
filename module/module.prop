@@ -1,6 +1,6 @@
 id=qpro_fastcharge
 name=Quest Pro Fast Charge Enforcer
-version=v1.3.3
-versionCode=7
+version=v1.4.0
+versionCode=9
 author=Lunarstar
-description=[Mode: FORCE 9V] Thermal-safe 3.0A fast charge. Dual-charger 80% float lock with dim green LED at 75%+. Tap Action for PPS.
+description=[Mode: FORCE 9V | Limit: 80%] Thermal-safe 3.0A fast charge. Dual-charger float lock with dynamic dim green LED. Tap Action to cycle.

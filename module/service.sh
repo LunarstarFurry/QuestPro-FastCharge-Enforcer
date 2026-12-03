@@ -10,7 +10,6 @@ SUSPEND_NODE="/sys/class/power_supply/battery/input_suspend"
 CAP_NODE="/sys/class/power_supply/battery/capacity"
 USB_ONLINE="/sys/class/power_supply/usb/online"
 DC_PRESENT="/sys/class/power_supply/dc/present"
-SING_PREFS="/data/user/0/com.lumi.singularity/shared_prefs/singularity_prefs.xml"
 LED_RED="/sys/class/leds/red/brightness"
 LED_GREEN="/sys/class/leds/green/brightness"
 LED_BLUE="/sys/class/leds/blue/brightness"
@@ -33,7 +32,7 @@ done
 # Wait for hardware daemons to stabilize
 sleep 5
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.3.3 started" > "$LOG"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.4.0 started" > "$LOG"
 
 # Migration: restore write permission on Singularity's charge_limit.sh if locked read-only
 SING_SCRIPT="/data/user/0/com.lumi.singularity/files/charge_limit.sh"
@@ -98,8 +97,9 @@ while true; do
         fi
     fi
 
-    # 2. Read mode (default is FORCE_9V)
+    # 2. Read mode & charge limit (defaults: FORCE_9V, 80%)
     MODE="FORCE_9V"
+    LIMIT=80
     if [ -f "$CONF" ]; then
         . "$CONF"
     fi
@@ -138,9 +138,8 @@ while true; do
         fi
     fi
 
-    # 4. Smart Float Bypass Management (Tight ~80% Lock)
-    # Dynamically read Singularity limit target if set, otherwise default to 80
-    TARGET=$(grep -o 'charge_limit_target" value="[0-9]*"' "$SING_PREFS" 2>/dev/null | grep -o '[0-9]*')
+    # 4. Smart Float Bypass Management (80% or 100% Lock from mode.conf)
+    TARGET="$LIMIT"
     [ -z "$TARGET" ] && TARGET=80
     LOW=$((TARGET - 4))
 
@@ -177,29 +176,38 @@ while true; do
             fi
         fi
 
-        # 5. Charging Indicator Management (Soft Dim Green LED at 75%+)
-        is_charging=0
-        [ "$(cat "$USB_ONLINE" 2>/dev/null)" = "1" ] && is_charging=1
-        [ "$(cat "$DC_PRESENT" 2>/dev/null)" = "1" ] && is_charging=1
+        # 5. Charging Indicator Management (Dynamic Dim Green LED: TARGET-5%, or 90% when TARGET=100%)
+        # Yield LED control if Singularity custom/power/rgb LED script is running
+        if pgrep -f "custom_led" >/dev/null 2>&1 || pgrep -f "power_led" >/dev/null 2>&1 || pgrep -f "rgb_led" >/dev/null 2>&1; then
+            LED_OVERRIDDEN=0
+        else
+            LED_TARGET=$((TARGET - 5))
+            [ "$TARGET" -ge 100 ] && LED_TARGET=$((TARGET - 10))
+            [ "$LED_TARGET" -lt 0 ] && LED_TARGET=0
 
-        if [ "$is_charging" = "1" ]; then
-            if [ "$cap" -ge 75 ]; then
-                # Show soft dim Green LED when charging and >= 75%
-                echo 0 > "$LED_RED" 2>/dev/null
-                echo "$GREEN_BRIGHTNESS" > "$LED_GREEN" 2>/dev/null
-                echo 0 > "$LED_BLUE" 2>/dev/null
-                LED_OVERRIDDEN=1
+            is_charging=0
+            [ "$(cat "$USB_ONLINE" 2>/dev/null)" = "1" ] && is_charging=1
+            [ "$(cat "$DC_PRESENT" 2>/dev/null)" = "1" ] && is_charging=1
+
+            if [ "$is_charging" = "1" ]; then
+                if [ "$cap" -ge "$LED_TARGET" ]; then
+                    # Show soft dim Green LED when charging and >= LED_TARGET
+                    echo 0 > "$LED_RED" 2>/dev/null
+                    echo "$GREEN_BRIGHTNESS" > "$LED_GREEN" 2>/dev/null
+                    echo 0 > "$LED_BLUE" 2>/dev/null
+                    LED_OVERRIDDEN=1
+                elif [ "$LED_OVERRIDDEN" = "1" ]; then
+                    # Battery dropped below LED_TARGET while charging; clear green override
+                    echo 0 > "$LED_GREEN" 2>/dev/null
+                    LED_OVERRIDDEN=0
+                fi
             elif [ "$LED_OVERRIDDEN" = "1" ]; then
-                # Battery dropped below 75% while charging; clear green override
+                # Headset unplugged / removed from dock; extinguish override cleanly
+                echo 0 > "$LED_RED" 2>/dev/null
                 echo 0 > "$LED_GREEN" 2>/dev/null
+                echo 0 > "$LED_BLUE" 2>/dev/null
                 LED_OVERRIDDEN=0
             fi
-        elif [ "$LED_OVERRIDDEN" = "1" ]; then
-            # Headset unplugged / removed from dock; extinguish override cleanly
-            echo 0 > "$LED_RED" 2>/dev/null
-            echo 0 > "$LED_GREEN" 2>/dev/null
-            echo 0 > "$LED_BLUE" 2>/dev/null
-            LED_OVERRIDDEN=0
         fi
     fi
 

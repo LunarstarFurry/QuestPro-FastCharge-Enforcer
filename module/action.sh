@@ -11,6 +11,7 @@ LED_GREEN="/sys/class/leds/green/brightness"
 LED_BLUE="/sys/class/leds/blue/brightness"
 
 MODE="FORCE_9V"
+LIMIT=80
 if [ -f "$CONF" ]; then
     . "$CONF"
 fi
@@ -19,20 +20,39 @@ echo "========================================="
 echo "   Quest Pro Fast Charge Manager"
 echo "========================================="
 
-if [ "$MODE" = "FORCE_9V" ]; then
-    echo "MODE: [ PPS DYNAMIC ]"
+# Support optional CLI overrides (80/100/9v/pps), or 4-state cycle on Action tap
+case "$1" in
+    80)  LIMIT=80 ;;
+    100) LIMIT=100 ;;
+    9v|9V|force_9v|FORCE_9V) MODE="FORCE_9V" ;;
+    pps|PPS) MODE="PPS" ;;
+    *)
+        if [ "$MODE" = "FORCE_9V" ] && [ "$LIMIT" = "80" ]; then
+            MODE="FORCE_9V"; LIMIT=100
+        elif [ "$MODE" = "FORCE_9V" ]; then
+            MODE="PPS"; LIMIT=80
+        elif [ "$MODE" = "PPS" ] && [ "$LIMIT" = "80" ]; then
+            MODE="PPS"; LIMIT=100
+        else
+            MODE="FORCE_9V"; LIMIT=80
+        fi
+        ;;
+esac
+
+printf "MODE=%s\nLIMIT=%s\n" "$MODE" "$LIMIT" > "$CONF"
+
+if [ "$MODE" = "PPS" ]; then
+    echo "MODE : [ PPS DYNAMIC ] | LIMIT: [ ${LIMIT}% ]"
     echo "PPS enabled. Charger will dynamically"
     echo "scale voltage (5V-11V) with battery."
-    echo "MODE=PPS" > "$CONF"
     resetprop -n persist.vendor.pps.disallowed 0
-    sed -i 's/^description=.*/description=[Mode: PPS DYNAMIC] Dynamic voltage scaling enabled. Float bypass active at 80%, Dim Green LED at 75%+./' "$PROP" 2>/dev/null
+    sed -i "s/^description=.*/description=[Mode: PPS DYNAMIC | Limit: ${LIMIT}%] Dynamic voltage scaling enabled. Dual-charger float lock with dynamic dim green LED. Tap Action to cycle./" "$PROP" 2>/dev/null
 else
-    echo "MODE: [ FORCE 9V (LOCKED) ]"
+    echo "MODE : [ FORCE 9V (LOCKED) ] | LIMIT: [ ${LIMIT}% ]"
     echo "Enforcing 9V fixed rail for lowest"
     echo "cable amperage and minimal cable heat."
-    echo "MODE=FORCE_9V" > "$CONF"
     resetprop -n persist.vendor.pps.disallowed 1
-    sed -i 's/^description=.*/description=[Mode: FORCE 9V] Auto-locks 9V rail to minimize cable heat. Float bypass active at 80%, Dim Green LED at 75%+./' "$PROP" 2>/dev/null
+    sed -i "s/^description=.*/description=[Mode: FORCE 9V | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge. Dual-charger float lock with dynamic dim green LED. Tap Action to cycle./" "$PROP" 2>/dev/null
 
     if [ "$(cat "$PD_DIR/contract" 2>/dev/null)" = "explicit" ]; then
         src_id=$(cat "$PD_DIR/src_cap_id" 2>/dev/null)
@@ -96,15 +116,24 @@ else
 fi
 echo " Battery Temp : $((t/10)).$((t%10)) °C"
 echo " Headset Worn : $( [ "$hmt" = "1" ] && echo "YES" || echo "NO" )"
+TARGET="$LIMIT"
+[ -z "$TARGET" ] && TARGET=80
+LED_TARGET=$((TARGET - 5))
+[ "$TARGET" -ge 100 ] && LED_TARGET=$((TARGET - 10))
+[ "$LED_TARGET" -lt 0 ] && LED_TARGET=0
+
 if [ "$p_dis" = "1" ] && [ "$fcc" -le 100000 ]; then
-    echo " Bypass State : 80% FLOAT BYPASS (Locked: $((fcc/1000))mA)"
+    echo " Bypass State : ${TARGET}% FLOAT BYPASS (Locked: $((fcc/1000))mA)"
 else
     echo " Bypass State : FAST CHARGE (Thermal Cap: $((fcc/1000))mA)"
 fi
-if [ "$is_charging" = "1" ] && [ "$cap" -ge 75 ]; then
-    echo " Power LED    : DIM GREEN (Target Reached >= 75%)"
+
+if pgrep -f "custom_led" >/dev/null 2>&1 || pgrep -f "power_led" >/dev/null 2>&1 || pgrep -f "rgb_led" >/dev/null 2>&1; then
+    echo " Power LED    : YIELDED (External LED script active)"
+elif [ "$is_charging" = "1" ] && [ "$cap" -ge "$LED_TARGET" ]; then
+    echo " Power LED    : DIM GREEN (Target Reached >= ${LED_TARGET}%)"
 elif [ "$is_charging" = "1" ]; then
-    echo " Power LED    : ORANGE (Charging < 75%)"
+    echo " Power LED    : ORANGE (Charging < ${LED_TARGET}%)"
 else
     echo " Power LED    : UNPLUGGED"
 fi

@@ -35,21 +35,21 @@ However, if you are playing PCVR or standalone over a long Link cable or a power
    - **At Target SOC (80%):** The daemon powers down the secondary SMB1355 booster completely (`parallel_disable = 1`) and locks the primary PM8150B into an adaptive float clamp:
      - **On Dock (Pogo Pins):** Clamped to **50 mA** (`force_main_fcc = 50000`), balancing deep-sleep idle draw almost perfectly with virtually zero overnight drift (< 0.3% over 10 hours).
      - **On USB (Power Banks):** Clamped to **100 mA** (`force_main_fcc = 100000`), keeping smart power banks awake without port shutoffs.
-   - **Singularity Integration & Auto-Conflict Suppression:**
-     - Dynamically reads your chosen `charge_limit_target` from Singularity's preferences (`singularity_prefs.xml`), defaulting to **80%** if unset.
-     - Automatically suppresses Singularity's competing `charge_limit.sh` in memory (and ensures the script stays writable so Singularity never crashes when changing settings) so it never fights the hardware float clamp or causes the power LED to cycle. (I'd still recommend disable the charging limit in singularity tbh)
-     - **Singularity UI Quirk:** Because `charge_limit.sh` is stopped in the background, Singularity may flip its toggle back to off and display `100%` in the UI after a while. This is purely cosmetic—your saved `charge_limit_target` in `singularity_prefs.xml` is preserved and continues to be enforced by this module.
+   - **Charge Limit & Auto-Conflict Suppression:**
+     - Built-in **80% / 100%** charge limit toggle via the Magisk **Action** button (defaults to **80%**).
+     - Automatically suppresses legacy `charge_limit.sh` scripts (such as older Singularity builds) in memory and keeps them writable so they never fight the hardware float clamp, crash, or cause the power LED to cycle.
 
 5. **True Hardware Power Bypass (VPH_PWR):**  
    Thanks to Qualcomm's NVDC power-path architecture, the XR2 processor, displays, and tracking cameras draw power directly from the external charger via the system rail (`VPH_PWR`). When the 80% float lock is engaged, the battery sits idle behind the BATFET switch without cycling or heating up while you game for hours.
 
-6. **Magisk Action Button Toggle:**  
-   Supports two modes you can switch between by pressing the **Action** button on the module in the Magisk app:
-   - **FORCE 9V (Default):** Locks 9V fixed rail on plug/replug. Ideal for long Link cables and power banks to minimize cable heat.
+6. **Magisk Action Button Toggle (4-State Cycle):**  
+   Pressing the **Action** button on the module in the Magisk app cycles through both the charging rail mode and the float limit (`80%` or `100%`):
+   - `FORCE 9V | 80%` *(Default)* -> `FORCE 9V | 100%` -> `PPS DYNAMIC | 80%` -> `PPS DYNAMIC | 100%`
+   - **FORCE 9V:** Locks 9V fixed rail on plug/replug. Ideal for long Link cables and power banks to minimize cable heat.
    - **PPS DYNAMIC:** Disables the 9V lock and lets chargers with USB-PD PPS scale voltage dynamically (5V-11V) with the battery.
 
 7. **Night-Friendly Dim Green LED:**  
-   When charging and at 75% or higher, the side power LED switches to a gentle, dim ambient green (PWM 15) so you can tell at a glance across the room that it's ready without blinding you in the dark. It turns off cleanly the moment you unplug or lift it off the dock.
+   When charging and near your target (`TARGET - 5%`, or `90%` when target is `100%`), the side power LED switches to a gentle, dim ambient green (PWM 15) so you can tell at a glance across the room that it's ready without blinding you in the dark. It turns off cleanly the moment you unplug or lift it off the dock, and automatically yields LED control if an external LED script (`custom_led`, `power_led`, or `rgb_led`) is running so custom/lights-off setups never flicker.
 
 ## Safety
 
@@ -77,6 +77,7 @@ adb shell su -c "magisk --install-module /data/local/tmp/QProFastCharge-Magisk.z
   ```bash
   adb shell su -c "sh /data/adb/modules/qpro_fastcharge/action.sh"
   ```
+  *(Optional direct overrides: pass `80`, `100`, `9v`, or `pps` as an argument to `action.sh`.)*
 
 ## Uninstalling
 

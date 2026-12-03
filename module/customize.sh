@@ -5,8 +5,8 @@ set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
 
-ui_print "- Initializing default mode: FORCE_9V"
-echo "MODE=FORCE_9V" > "$MODPATH/mode.conf"
+ui_print "- Initializing default mode: FORCE_9V (Limit: 80%)"
+printf "MODE=FORCE_9V\nLIMIT=80\n" > "$MODPATH/mode.conf"
 
 SING_SCRIPT="/data/user/0/com.lumi.singularity/files/charge_limit.sh"
 if [ -f "$SING_SCRIPT" ]; then
