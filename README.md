@@ -32,21 +32,22 @@ However, if you are playing PCVR or standalone over a long Link cable or a power
 4. **Adaptive Dual-Charger 80% Float Bypass (Zero Drift & Power Bank Safe):**  
    The Quest Pro features a dual-charger architecture consisting of a primary **Qualcomm PM8150B** PMIC and a secondary **Qualcomm SMB1355** parallel booster.
    - **During Fast Charging (< 80%):** Both chargers run in tandem (`parallel_disable = 0`), splitting the current to minimize heat dissipation on each chip.
-   - **At Target SOC (80%):** The daemon powers down the secondary SMB1355 booster completely (`parallel_disable = 1`) and locks the primary PM8150B into an adaptive float clamp:
+   - **At Target SOC (default 80%):** The daemon powers down the secondary SMB1355 booster completely (`parallel_disable = 1`) and locks the primary PM8150B into an adaptive float clamp:
      - **On Dock (Pogo Pins):** Clamped to **50 mA** (`force_main_fcc = 50000`), balancing deep-sleep idle draw almost perfectly with virtually zero overnight drift (< 0.3% over 10 hours).
-     - **On USB (Power Banks):** Clamped to **100 mA** (`force_main_fcc = 100000`), keeping smart power banks awake without port shutoffs.
+     - **On USB (Power Banks):** Clamped to **100 mA** (`force_main_fcc = 100000`) at target SOC to keep smart power banks awake without creeping above your limit, with **150 mA micro-float** when worn in the hysteresis band (`TARGET - 1..3%`) to hold SOC flat without 3A top-up spikes.
    - **Charge Limit & Auto-Conflict Suppression:**
-     - Built-in **80% / 100%** charge limit toggle via the Magisk **Action** button (defaults to **80%**).
+     - Built-in **60%–100%** charge limit (presets `80%` / `90%` / `100%` + slider, defaulting to **80%**) configurable from the Web Dashboard or ADB.
      - Automatically suppresses legacy `charge_limit.sh` scripts (such as older Singularity builds) in memory and keeps them writable so they never fight the hardware float clamp, crash, or cause the power LED to cycle.
 
 5. **True Hardware Power Bypass (VPH_PWR):**  
    Thanks to Qualcomm's NVDC power-path architecture, the XR2 processor, displays, and tracking cameras draw power directly from the external charger via the system rail (`VPH_PWR`). When the 80% float lock is engaged, the battery sits idle behind the BATFET switch without cycling or heating up while you game for hours.
 
-6. **Magisk Action Button Toggle (4-State Cycle):**  
-   Pressing the **Action** button on the module in the Magisk app cycles through both the charging rail mode and the float limit (`80%` or `100%`):
-   - `FORCE 9V | 80%` *(Default)* -> `FORCE 9V | 100%` -> `PPS DYNAMIC | 80%` -> `PPS DYNAMIC | 100%`
-   - **FORCE 9V:** Locks 9V fixed rail on plug/replug. Ideal for long Link cables and power banks to minimize cable heat.
-   - **PPS DYNAMIC:** Disables the 9V lock and lets chargers with USB-PD PPS scale voltage dynamically (5V-11V) with the battery.
+6. **Magisk Action Button -> Live Web Dashboard (`:8765`):**  
+   Pressing the **Action** button in Magisk Manager toggles a lightweight local `busybox httpd` dashboard on/off (zero background web overhead when off, works on stock Magisk without WebUI support):
+   - Opens automatically at `http://127.0.0.1:8765` in the Quest Browser, prints both local & LAN URLs, and shows the live `http://<headset-ip>:8765` link on the module card in Magisk Manager so you can view it from a PC or phone on the same Wi-Fi.
+   - **Live Telemetry & Session Graph:** Auto-refreshing cards + interactive line graph (`Power (W)`, `Bat Current (mA)`, `Voltage (V)`, `SOC & Temp`) with **Export CSV** directly from the browser.
+   - **Background RAM History Buffer:** Records every 10s into RAM (`/dev/.qpro_history.csv`, zero flash wear) while the webserver is ON—even if no browser tab is active—with configurable retention (`1h` / `2h` *(default)* / `6h` / `12h` / `24h`). Automatically stops and frees RAM when the webserver shuts down.
+   - **Direct Controls & Auto-Stop Safety:** Configure **Rail Mode** (`FORCE 9V` / `PPS DYNAMIC`), **Charge Limit** (`80%` / `90%` / `100%` or `60%–100%` slider), **Dim Green LED** (`Auto` / `Off`), and **Auto-Stop Timeout** (`15m` / `30m` *(default)* / `2h` / `6h` / `Never`), plus a **Stop Webserver** button.
 
 7. **Night-Friendly Dim Green LED:**  
    When charging and near your target (`TARGET - 5%`, or `90%` when target is `100%`), the side power LED switches to a gentle, dim ambient green (PWM 15) so you can tell at a glance across the room that it's ready without blinding you in the dark. It turns off cleanly the moment you unplug or lift it off the dock, and automatically yields LED control if an external LED script (`custom_led`, `power_led`, or `rgb_led`) is running so custom/lights-off setups never flicker.
@@ -70,14 +71,14 @@ adb push QProFastCharge-Magisk.zip /data/local/tmp/
 adb shell su -c "magisk --install-module /data/local/tmp/QProFastCharge-Magisk.zip"
 ```
 
-## Toggling Modes
+## Web Dashboard & CLI Controls
 
-- **In Magisk Manager:** Go to Modules, find **Quest Pro Fast Charge Enforcer**, and tap the **Action** button. It will flip modes and print live voltage, current, and battery stats.
+- **In Magisk Manager:** Go to Modules, find **Quest Pro Fast Charge Enforcer**, and tap the **Action** button to start or stop the Web Dashboard (`:8765`). When started, it opens `http://127.0.0.1:8765` on the headset and displays the LAN IP (`http://<headset-ip>:8765`) for viewing on a PC or phone.
 - **Via ADB:**
   ```bash
   adb shell su -c "sh /data/adb/modules/qpro_fastcharge/action.sh"
   ```
-  *(Optional direct overrides: pass `80`, `100`, `9v`, or `pps` as an argument to `action.sh`.)*
+  *(Optional direct arguments: `web-on`, `web-off`, `status`, `80`, `90`, `100`, `9v`, or `pps`.)*
 
 ## Uninstalling
 

@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quest Pro Fast Charge</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --border: #2a313c;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 12px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.35;
+  }
+  .wrap { width: 100%; max-width: none; margin: 0 auto; }
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  @media (max-width: 820px) {
+    body { padding: 10px; }
+    .two-col { grid-template-columns: 1fr; }
+    .chart-box { height: 200px; }
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 1.2rem; font-weight: 700; }
+  .pill {
+    font-size: 0.78rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #1f2937;
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .pill.ok { color: #86efac; border-color: #14532d; background: #052e16; }
+  .pill.warn { color: #fde68a; border-color: #78350f; background: #451a03; }
+  .pill.err { color: #fca5a5; border-color: #7f1d1d; background: #450a0a; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px;
+  }
+  .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .val { font-size: 1.4rem; font-weight: 700; margin-top: 2px; }
+  .sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .section h2 {
+    margin: 0;
+    font-size: 0.92rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .ctrl-group { margin-bottom: 9px; }
+  .ctrl-group:last-child { margin-bottom: 0; }
+  .ctrl-label { font-size: 0.85rem; margin-bottom: 6px; color: var(--text); font-weight: 600; }
+  button {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: #21262d;
+    color: var(--text);
+    padding: 8px 13px;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button.sm { padding: 5px 10px; font-size: 0.78rem; }
+  button:hover { background: #30363d; }
+  button.active {
+    background: var(--accent);
+    border-color: #60a5fa;
+    color: #fff;
+  }
+  button.danger {
+    background: #3b1219;
+    border-color: #7f1d1d;
+    color: #fca5a5;
+  }
+  button.danger:hover { background: #5c1922; }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .chart-box {
+    width: 100%;
+    height: 240px;
+    background: #0b0f14;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+  }
+  canvas { width: 100%; height: 100%; display: block; }
+  .legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .legend-items { display: flex; gap: 14px; flex-wrap: wrap; }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  .kv {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 6px 14px;
+    font-size: 0.85rem;
+  }
+  .kv div { display: flex; justify-content: space-between; border-bottom: 1px solid #21262d; padding: 4px 0; }
+  .kv span:first-child { color: var(--muted); }
+  .log-box {
+    margin: 0;
+    padding: 10px 12px;
+    background: #0b0f14;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: #c9d1d9;
+    max-height: 150px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    font-size: 0.78rem;
+    color: var(--muted);
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Quest Pro Fast Charge Enforcer</h1>
+      <div id="lastUpdate" class="sub">Waiting for telemetry...</div>
+    </div>
+    <div class="row">
+      <span id="statusPill" class="pill">Connecting...</span>
+      <button class="sm danger" onclick="stopServer()">Stop Webserver</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">Battery</div>
+      <div class="val" id="soc">--%</div>
+      <div class="sub" id="batSub">-- °C · --</div>
+    </div>
+    <div class="card">
+      <div class="label">USB Input</div>
+      <div class="val" id="usbW">-- W</div>
+      <div class="sub" id="usbSub">-- V @ -- A</div>
+    </div>
+    <div class="card">
+      <div class="label">Battery Rail</div>
+      <div class="val" id="batW">-- W</div>
+      <div class="sub" id="batRailSub">-- V @ -- mA</div>
+    </div>
+    <div class="card">
+      <div class="label">Bypass State</div>
+      <div class="val" id="bypassVal" style="font-size:1.15rem">--</div>
+      <div class="sub" id="bypassSub">FCC: -- mA · Aux: --</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>Live Session Graph</h2>
+      <div class="row">
+        <button class="sm active" id="tabPower" onclick="setChart('power')">Power (W)</button>
+        <button class="sm" id="tabCurrent" onclick="setChart('current')">Bat Current (mA)</button>
+        <button class="sm" id="tabVoltage" onclick="setChart('voltage')">Voltage (V)</button>
+        <button class="sm" id="tabSoc" onclick="setChart('soc')">SOC &amp; Temp</button>
+        <button class="sm" onclick="exportCsv()">Export CSV</button>
+        <button class="sm" onclick="clearHistory()">Clear</button>
+      </div>
+    </div>
+    <div class="chart-box">
+      <canvas id="chart"></canvas>
+    </div>
+    <div class="legend">
+      <div class="legend-items" id="chartLegend"></div>
+      <div id="chartMeta">0 samples</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+  <div class="section">
+    <div class="section-head"><h2>Controls</h2></div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">USB-PD Rail Mode</div>
+      <div class="row">
+        <button id="btn9v" onclick="setCfg({mode:'FORCE_9V'})">FORCE 9V (Locked)</button>
+        <button id="btnPps" onclick="setCfg({mode:'PPS'})">PPS DYNAMIC</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">Charge Limit Target: <span id="limitLabel">--%</span></div>
+      <div class="row">
+        <button id="btn80" onclick="setCfg({limit:80})">80%</button>
+        <button id="btn90" onclick="setCfg({limit:90})">90%</button>
+        <button id="btn100" onclick="setCfg({limit:100})">100%</button>
+      </div>
+      <div class="slider-row">
+        <span class="sub">60%</span>
+        <input id="limitSlider" type="range" min="60" max="100" step="1" value="80"
+               oninput="document.getElementById('limitLabel').textContent=this.value+'%'"
+               onchange="setCfg({limit:this.value})">
+        <span class="sub">100%</span>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">Night-Friendly Dim Green LED</div>
+      <div class="row">
+        <button id="btnLedAuto" onclick="setCfg({led:'AUTO'})">Auto (Dim Green)</button>
+        <button id="btnLedOff" onclick="setCfg({led:'OFF'})">Off</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">Background RAM History Buffer: <span id="histLabel">--</span></div>
+      <div class="row">
+        <button class="sm" id="btnH1" onclick="setCfg({hist_hours:1})">1h</button>
+        <button class="sm" id="btnH2" onclick="setCfg({hist_hours:2})">2h (Default)</button>
+        <button class="sm" id="btnH6" onclick="setCfg({hist_hours:6})">6h</button>
+        <button class="sm" id="btnH12" onclick="setCfg({hist_hours:12})">12h</button>
+        <button class="sm" id="btnH24" onclick="setCfg({hist_hours:24})">24h</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">Webserver Auto-Stop Timeout: <span id="timeoutLabel">--</span></div>
+      <div class="row">
+        <button class="sm" id="btnT15" onclick="setCfg({timeout:15})">15m</button>
+        <button class="sm" id="btnT30" onclick="setCfg({timeout:30})">30m (Default)</button>
+        <button class="sm" id="btnT120" onclick="setCfg({timeout:120})">2h</button>
+        <button class="sm" id="btnT360" onclick="setCfg({timeout:360})">6h</button>
+        <button class="sm" id="btnT0" onclick="setCfg({timeout:0})">Never</button>
+      </div>
+    </div>
+  </div>
+
+  <div>
+  <div class="section">
+    <div class="section-head"><h2>Live Hardware Details</h2></div>
+    <div class="kv">
+      <div><span>Power Source</span><span id="kvSrc">--</span></div>
+      <div><span>PD Contract / PDO</span><span id="kvPd">--</span></div>
+      <div><span>System Rail (VPH)</span><span id="kvVph">--</span></div>
+      <div><span>PMIC Die Temp</span><span id="kvDie">--</span></div>
+      <div><span>Battery Health</span><span id="kvSoh">--</span></div>
+      <div><span>Charge Counter</span><span id="kvCnt">--</span></div>
+      <div><span>USB Port Health</span><span id="kvPort">--</span></div>
+      <div><span>Charge Profile</span><span id="kvProf">--</span></div>
+      <div><span>Input Suspend</span><span id="kvSusp">--</span></div>
+      <div><span>Headset Worn</span><span id="kvHmt">--</span></div>
+      <div><span>Power LED</span><span id="kvLed">--</span></div>
+      <div><span>Daemon PID</span><span id="kvPid">--</span></div>
+      <div><span>Headset IP</span><span id="kvIp">--</span></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head"><h2>Recent Daemon Log</h2></div>
+    <pre class="log-box" id="logBox">Loading...</pre>
+  </div>
+  </div>
+  </div>
+</div>
+
+<script>
+let busy = false;
+let stopped = false;
+let chartMode = 'power';
+const MAX_SAMPLES = 10000;
+const history = [];
+
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const pad = n => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+}
+
+function setChart(mode) {
+  chartMode = mode;
+  document.getElementById('tabPower').className = 'sm' + (mode === 'power' ? ' active' : '');
+  document.getElementById('tabCurrent').className = 'sm' + (mode === 'current' ? ' active' : '');
+  document.getElementById('tabVoltage').className = 'sm' + (mode === 'voltage' ? ' active' : '');
+  document.getElementById('tabSoc').className = 'sm' + (mode === 'soc' ? ' active' : '');
+  drawChart();
+}
+
+async function clearHistory() {
+  history.length = 0;
+  try { await fetch('/cgi-bin/api.sh?clear=1', { cache: 'no-store' }); } catch (e) {}
+  drawChart();
+}
+
+async function syncHistory() {
+  try {
+    const r = await fetch('/cgi-bin/api.sh?history=1', { cache: 'no-store' });
+    const text = await r.text();
+    const lines = text.trim().split('\n');
+    if (lines.length <= 1) return;
+    const seen = new Set(history.map(x => x.timestamp));
+    for (let i = 1; i < lines.length; i++) {
+      const p = lines[i].split(',');
+      if (p.length < 14) continue;
+      const ts = p[0];
+      if (seen.has(ts)) continue;
+      seen.add(ts);
+      const dt = new Date(ts.replace(' ', 'T'));
+      history.push({
+        timestamp: ts,
+        timeShort: ts.slice(11, 19),
+        tsMs: Number.isFinite(dt.getTime()) ? dt.getTime() : Date.now(),
+        soc: Number(p[1]),
+        temp_c: Number(p[2]),
+        bat_v: Number(p[3]),
+        bat_ma: Number(p[4]),
+        bat_w: Number(p[5]),
+        usb_v: Number(p[6]),
+        usb_a: Number(p[7]),
+        usb_w: Number(p[8]),
+        fcc_ma: Number(p[9]),
+        parallel_disable: Number(p[10]),
+        mode: p[11],
+        limit: Number(p[12]),
+        bypass_active: Number(p[13]),
+      });
+    }
+    history.sort((a, b) => a.tsMs - b.tsMs);
+    while (history.length > MAX_SAMPLES) history.shift();
+    drawChart();
+  } catch (e) {}
+}
+
+function exportCsv() {
+  if (!history.length) return;
+  const cols = [
+    'timestamp','soc','status','charge_type','temp_c',
+    'bat_v','bat_ma','bat_w','usb_v','usb_a','usb_w',
+    'source','fcc_ma','parallel_disable','charge_profile',
+    'mode','limit','bypass_active'
+  ];
+  const lines = [cols.join(',')];
+  for (const r of history) {
+    lines.push(cols.map(c => r[c] ?? '').join(','));
+  }
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const now = new Date();
+  const ts = now.toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+  a.href = url;
+  a.download = `qpro_session_${ts}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function drawChart() {
+  const canvas = document.getElementById('chart');
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(200, Math.floor(rect.width));
+  const h = Math.max(120, Math.floor(rect.height));
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const meta = document.getElementById('chartMeta');
+  const legend = document.getElementById('chartLegend');
+
+  if (history.length === 0) {
+    ctx.fillStyle = '#8b949e';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText('Collecting samples...', 16, h / 2);
+    meta.textContent = '0 samples';
+    legend.innerHTML = '';
+    return;
+  }
+
+  let series = [];
+  if (chartMode === 'power') {
+    series = [
+      { key: 'usb_w', label: 'USB W', color: '#3b82f6', unit: 'W', dec: 2 },
+      { key: 'bat_w', label: 'Bat W', color: '#22c55e', unit: 'W', dec: 2 },
+    ];
+  } else if (chartMode === 'current') {
+    series = [
+      { key: 'bat_ma', label: 'Bat Current', color: '#22c55e', unit: 'mA', dec: 0 },
+    ];
+  } else if (chartMode === 'voltage') {
+    series = [
+      { key: 'usb_v', label: 'USB V', color: '#3b82f6', unit: 'V', dec: 2 },
+      { key: 'bat_v', label: 'Bat V', color: '#22c55e', unit: 'V', dec: 3 },
+    ];
+  } else {
+    series = [
+      { key: 'soc', label: 'SOC', color: '#3b82f6', unit: '%', dec: 0 },
+      { key: 'temp_c', label: 'Temp', color: '#f59e0b', unit: '°C', dec: 1 },
+    ];
+  }
+
+  const padL = 48, padR = 12, padT = 12, padB = 22;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  let minV = Infinity, maxV = -Infinity;
+  for (const s of series) {
+    for (const r of history) {
+      const v = Number(r[s.key]);
+      if (Number.isFinite(v)) {
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+    }
+  }
+  if (chartMode === 'power' || chartMode === 'current') {
+    if (minV > 0) minV = 0;
+    if (maxV < 0) maxV = 0;
+  }
+  if (minV === maxV) { minV -= 1; maxV += 1; }
+  const span = maxV - minV;
+  minV -= span * 0.08;
+  maxV += span * 0.08;
+
+  const yOf = v => padT + plotH - ((v - minV) / (maxV - minV)) * plotH;
+  const xOf = i => history.length === 1 ? padL + plotW / 2 : padL + (i / (history.length - 1)) * plotW;
+
+  // Grid & Y-axis labels
+  ctx.strokeStyle = '#1f2937';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#8b949e';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++) {
+    const val = minV + (i / ticks) * (maxV - minV);
+    const y = yOf(val);
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+    ctx.fillText(val.toFixed(Math.abs(maxV - minV) < 10 ? 1 : 0), padL - 6, y + 3.5);
+  }
+
+  // Zero baseline if visible
+  if (minV < 0 && maxV > 0) {
+    const y0 = yOf(0);
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#4b5563';
+    ctx.beginPath();
+    ctx.moveTo(padL, y0);
+    ctx.lineTo(w - padR, y0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // X-axis start/end times
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#8b949e';
+  ctx.fillText(history[0].timeShort, padL, h - 6);
+  if (history.length > 1) {
+    ctx.textAlign = 'right';
+    ctx.fillText(history[history.length - 1].timeShort, w - padR, h - 6);
+  }
+
+  // Draw lines
+  const last = history[history.length - 1];
+  const legendHtml = [];
+  for (const s of series) {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < history.length; i++) {
+      const x = xOf(i);
+      const y = yOf(Number(history[i][s.key]));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    const cur = Number(last[s.key]).toFixed(s.dec);
+    legendHtml.push(`<span><i class="dot" style="background:${s.color}"></i>${s.label}: <strong style="color:#e6edf3">${cur}${s.unit}</strong></span>`);
+  }
+  legend.innerHTML = legendHtml.join('');
+
+  const dur = history.length > 1 ? fmtDuration(last.tsMs - history[0].tsMs) : '00:00';
+  meta.textContent = `${history.length} samples · ${dur}`;
+}
+
+function render(d, record) {
+  const pill = document.getElementById('statusPill');
+  if (d.daemon_pid) {
+    pill.textContent = 'Daemon Active · ' + d.mode + ' · ' + d.limit + '%';
+    pill.className = 'pill ok';
+  } else {
+    pill.textContent = 'Daemon Stopped';
+    pill.className = 'pill err';
+  }
+
+  document.getElementById('soc').textContent = d.soc + '%';
+  document.getElementById('batSub').textContent = d.temp_c.toFixed(1) + ' °C · ' + d.status + ' (' + d.charge_type + ')';
+
+  if (d.source === 'USB') {
+    document.getElementById('usbW').textContent = d.usb_w.toFixed(2) + ' W';
+    document.getElementById('usbSub').textContent = d.usb_v.toFixed(2) + ' V @ ' + d.usb_a.toFixed(2) + ' A';
+  } else if (d.source === 'DOCK') {
+    document.getElementById('usbW').textContent = d.dc_vmax > 0 ? (d.dc_vmax.toFixed(1) + ' V Dock') : 'DOCK';
+    document.getElementById('usbSub').textContent = d.dc_imax > 0
+      ? ('Pogo Pins · Max ' + d.dc_imax.toFixed(1) + ' A (no live ADC)')
+      : 'Pogo Pins Active (no live ADC)';
+  } else {
+    document.getElementById('usbW').textContent = '0.00 W';
+    document.getElementById('usbSub').textContent = 'On Battery';
+  }
+
+  const sign = d.bat_ma >= 0 ? '+' : '';
+  document.getElementById('batW').textContent = (d.bat_w >= 0 ? '+' : '') + d.bat_w.toFixed(2) + ' W';
+  document.getElementById('batRailSub').textContent = d.bat_v.toFixed(3) + ' V @ ' + sign + Math.round(d.bat_ma) + ' mA';
+
+  document.getElementById('bypassVal').textContent = d.bypass_active ? (d.limit + '% FLOAT BYPASS') : 'FAST CHARGE';
+  document.getElementById('bypassSub').textContent = 'FCC: ' + d.fcc_ma + ' mA · Aux: ' + (d.parallel_disable ? 'OFF' : 'ON');
+
+  document.getElementById('btn9v').className = d.mode === 'FORCE_9V' ? 'active' : '';
+  document.getElementById('btnPps').className = d.mode === 'PPS' ? 'active' : '';
+  document.getElementById('btn80').className = d.limit === 80 ? 'active' : '';
+  document.getElementById('btn90').className = d.limit === 90 ? 'active' : '';
+  document.getElementById('btn100').className = d.limit === 100 ? 'active' : '';
+  document.getElementById('btnLedAuto').className = d.led_mode === 'AUTO' ? 'active' : '';
+  document.getElementById('btnLedOff').className = d.led_mode === 'OFF' ? 'active' : '';
+
+  document.getElementById('btnH1').className = 'sm' + (d.hist_hours === 1 ? ' active' : '');
+  document.getElementById('btnH2').className = 'sm' + (d.hist_hours === 2 ? ' active' : '');
+  document.getElementById('btnH6').className = 'sm' + (d.hist_hours === 6 ? ' active' : '');
+  document.getElementById('btnH12').className = 'sm' + (d.hist_hours === 12 ? ' active' : '');
+  document.getElementById('btnH24').className = 'sm' + (d.hist_hours === 24 ? ' active' : '');
+  document.getElementById('histLabel').textContent = d.hist_hours + 'h (' + (d.hist_hours * 360) + ' pts max in RAM)';
+
+  document.getElementById('btnT15').className = 'sm' + (d.web_timeout === 15 ? ' active' : '');
+  document.getElementById('btnT30').className = 'sm' + (d.web_timeout === 30 ? ' active' : '');
+  document.getElementById('btnT120').className = 'sm' + (d.web_timeout === 120 ? ' active' : '');
+  document.getElementById('btnT360').className = 'sm' + (d.web_timeout === 360 ? ' active' : '');
+  document.getElementById('btnT0').className = 'sm' + (d.web_timeout === 0 ? ' active' : '');
+  const tLbl = document.getElementById('timeoutLabel');
+  if (d.web_timeout === 0) {
+    tLbl.textContent = 'Never (stays on)';
+  } else if (d.web_rem_sec >= 0) {
+    tLbl.textContent = d.web_timeout + 'm (' + fmtDuration(d.web_rem_sec * 1000) + ' left)';
+  } else {
+    tLbl.textContent = d.web_timeout + 'm';
+  }
+
+  const slider = document.getElementById('limitSlider');
+  if (document.activeElement !== slider) {
+    slider.value = d.limit;
+    document.getElementById('limitLabel').textContent = d.limit + '%';
+  }
+
+  document.getElementById('kvSrc').textContent = d.source;
+  if (d.source === 'USB') {
+    document.getElementById('kvPd').textContent = d.pd_contract + (d.active_pdo ? (' (PDO ' + d.active_pdo + ')') : '');
+  } else if (d.source === 'DOCK') {
+    document.getElementById('kvPd').textContent = d.dc_pd ? ('Dock PD (' + d.dc_vmax.toFixed(1) + 'V / ' + d.dc_imax.toFixed(1) + 'A max)') : 'Dock (No USB-PD)';
+  } else {
+    document.getElementById('kvPd').textContent = 'None (Unplugged)';
+  }
+  document.getElementById('kvVph').textContent = d.vph_v > 0 ? (d.vph_v.toFixed(3) + ' V') : '--';
+  document.getElementById('kvDie').textContent = d.chg_temp_c > 0 ? (d.chg_temp_c.toFixed(1) + ' °C (' + d.die_health + ')') : 'Idle (Not Charging)';
+  document.getElementById('kvSoh').textContent = d.soh + '% · ' + d.cycles + ' cycles';
+  document.getElementById('kvCnt').textContent = Math.round(d.chg_cnt_mah) + ' / ' + Math.round(d.chg_design_mah) + ' mAh';
+  document.getElementById('kvPort').textContent = d.conn_health + (d.moisture ? ' (MOISTURE!)' : ' · Dry');
+  document.getElementById('kvProf').textContent = d.charge_profile + (d.charge_profile === 0 ? ' (Unlocked)' : ' (Throttled)');
+  document.getElementById('kvSusp').textContent = d.input_suspend ? '1 (Suspended)' : '0 (Active)';
+  document.getElementById('kvHmt').textContent = d.hmt_worn ? 'YES' : 'NO';
+  document.getElementById('kvLed').textContent = d.led_state + (d.led_mode === 'AUTO' ? (' (>= ' + d.led_target + '%)') : '');
+  document.getElementById('kvPid').textContent = d.daemon_pid || 'STOPPED';
+  document.getElementById('kvIp').textContent = d.ip ? (d.ip + ':8765') : '127.0.0.1:8765';
+  const logEl = document.getElementById('logBox');
+  if (d.log_tail && logEl.textContent !== d.log_tail.trim()) {
+    logEl.textContent = d.log_tail.trim();
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  const now = new Date();
+  document.getElementById('lastUpdate').textContent = 'Updated ' + now.toLocaleTimeString();
+
+  if (record) {
+    const pad = n => String(n).padStart(2, '0');
+    const timestamp = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    history.push({
+      ...d,
+      timestamp,
+      timeShort: `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
+      tsMs: now.getTime(),
+    });
+    if (history.length > MAX_SAMPLES) history.shift();
+    drawChart();
+  }
+}
+
+async function poll() {
+  if (stopped || busy) return;
+  try {
+    const r = await fetch('/cgi-bin/api.sh', { cache: 'no-store' });
+    const d = await r.json();
+    render(d, true);
+  } catch (e) {
+    const pill = document.getElementById('statusPill');
+    pill.textContent = 'Disconnected';
+    pill.className = 'pill warn';
+  }
+}
+
+async function setCfg(params) {
+  busy = true;
+  try {
+    const qs = new URLSearchParams(params).toString();
+    const r = await fetch('/cgi-bin/api.sh?' + qs, { cache: 'no-store' });
+    const d = await r.json();
+    render(d, false);
+  } finally {
+    busy = false;
+  }
+}
+
+async function stopServer() {
+  stopped = true;
+  try {
+    await fetch('/cgi-bin/api.sh?stop=1', { cache: 'no-store' });
+  } catch (e) {}
+  const pill = document.getElementById('statusPill');
+  pill.textContent = 'Webserver Stopped';
+  pill.className = 'pill warn';
+  document.getElementById('lastUpdate').textContent = 'Webserver stopped. Tap Action in Magisk to start again.';
+}
+
+window.addEventListener('resize', drawChart);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !stopped) {
+    syncHistory();
+    poll();
+  }
+});
+syncHistory().then(() => poll());
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

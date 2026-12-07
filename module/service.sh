@@ -32,7 +32,7 @@ done
 # Wait for hardware daemons to stabilize
 sleep 5
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.4.0 started" > "$LOG"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.5.0 started" > "$LOG"
 
 # Migration: restore write permission on Singularity's charge_limit.sh if locked read-only
 SING_SCRIPT="/data/user/0/com.lumi.singularity/files/charge_limit.sh"
@@ -74,12 +74,27 @@ get_active_pdo() {
 STATE=""
 CURRENT_FLOAT_FCC=0
 LED_OVERRIDDEN=0
+HIST_FILE="/dev/.qpro_history.csv"
+HIST_TICK=0
+HIST_LINES=0
+
+# Resolve awk for optional RAM history logging while WebUI is active
+AWK="awk"
+if ! command -v awk >/dev/null 2>&1; then
+    for b in "$(magisk --path 2>/dev/null)/.magisk/busybox/busybox" /debug_ramdisk/.magisk/busybox/busybox /sbin/.magisk/busybox/busybox; do
+        if [ -x "$b" ]; then
+            AWK="$b awk"
+            break
+        fi
+    done
+fi
 
 # Daemon loop
 while true; do
     # Check if disabled or removed in Magisk
     if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; then
         log_msg "Module disabled or removed; restoring defaults and exiting."
+        pkill -f "httpd.*8765.*qpro_fastcharge" 2>/dev/null
         chmod 644 "$BMS_NODE" 2>/dev/null
         echo 0 > "$PARALLEL_NODE" 2>/dev/null
         echo 4800000 > "$FCC_NODE" 2>/dev/null
@@ -97,12 +112,17 @@ while true; do
         fi
     fi
 
-    # 2. Read mode & charge limit (defaults: FORCE_9V, 80%)
+    # 2. Read mode, charge limit, LED mode, RAM history retention, and WebUI timeout
     MODE="FORCE_9V"
     LIMIT=80
+    LED_MODE="AUTO"
+    HIST_HOURS=2
+    WEB_TIMEOUT=30
     if [ -f "$CONF" ]; then
         . "$CONF"
     fi
+    [ -z "$HIST_HOURS" ] && HIST_HOURS=2
+    [ -z "$WEB_TIMEOUT" ] && WEB_TIMEOUT=30
 
     if [ "$MODE" = "FORCE_9V" ]; then
         # Ensure PPS is disabled in memory
@@ -163,8 +183,20 @@ while true; do
                 log_msg "Target reached ($cap% >= $TARGET%): Engaged Float Bypass (Aux off, $((FLOAT_FCC/1000))mA float lock)"
             fi
         elif [ "$STATE" = "FLOAT_BYPASS" ] && [ "$cap" -gt "$LOW" ]; then
-            # Stay in float bypass until discharge falls below hysteresis threshold
-            :
+            # Micro-float in hysteresis band:
+            # On USB while worn, 150mA (+25mA) gently nudges back to TARGET without 3A fast-charge cycles
+            FLOAT_FCC=100000
+            if [ "$(cat "$DC_PRESENT" 2>/dev/null)" = "1" ]; then
+                FLOAT_FCC=50000
+            elif [ "$(getprop sys.hmt.mounted 2>/dev/null)" = "1" ]; then
+                FLOAT_FCC=150000
+            fi
+
+            if [ "$CURRENT_FLOAT_FCC" != "$FLOAT_FCC" ]; then
+                echo "$FLOAT_FCC" > "$FCC_NODE" 2>/dev/null
+                CURRENT_FLOAT_FCC="$FLOAT_FCC"
+                log_msg "Micro-float adjust ($cap% in hysteresis): Set $((FLOAT_FCC/1000))mA float lock"
+            fi
         else
             if [ "$STATE" != "FAST_CHARGE" ] || [ "$(cat "$FCC_NODE" 2>/dev/null)" != "$FAST_FCC" ]; then
                 # Re-engage fast charging (thermal-safe 3.0A limit)
@@ -177,8 +209,13 @@ while true; do
         fi
 
         # 5. Charging Indicator Management (Dynamic Dim Green LED: TARGET-5%, or 90% when TARGET=100%)
-        # Yield LED control if Singularity custom/power/rgb LED script is running
-        if pgrep -f "custom_led" >/dev/null 2>&1 || pgrep -f "power_led" >/dev/null 2>&1 || pgrep -f "rgb_led" >/dev/null 2>&1; then
+        # Yield LED control if LED_MODE=OFF or Singularity custom/power/rgb LED script is running
+        if [ "$LED_MODE" = "OFF" ]; then
+            if [ "$LED_OVERRIDDEN" = "1" ]; then
+                echo 0 > "$LED_GREEN" 2>/dev/null
+                LED_OVERRIDDEN=0
+            fi
+        elif pgrep -f "[c]ustom_led" >/dev/null 2>&1 || pgrep -f "[p]ower_led" >/dev/null 2>&1 || pgrep -f "[r]gb_led" >/dev/null 2>&1; then
             LED_OVERRIDDEN=0
         else
             LED_TARGET=$((TARGET - 5))
@@ -207,6 +244,48 @@ while true; do
                 echo 0 > "$LED_GREEN" 2>/dev/null
                 echo 0 > "$LED_BLUE" 2>/dev/null
                 LED_OVERRIDDEN=0
+            fi
+        fi
+    fi
+
+    # 6. Web Dashboard Auto-Stop Timeout & RAM-only session history (every 10s, ONLY while Web Dashboard is ON)
+    if [ -f "$MODDIR/httpd.pid" ]; then
+        if [ "$WEB_TIMEOUT" -gt 0 ] 2>/dev/null && [ -f "$MODDIR/httpd.start" ]; then
+            _now=$(date +%s)
+            _start=$(cat "$MODDIR/httpd.start" 2>/dev/null)
+            if [ -n "$_start" ] && [ $((_now - _start)) -ge $((WEB_TIMEOUT * 60)) ]; then
+                pkill -f "httpd.*8765.*qpro_fastcharge" 2>/dev/null
+                rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" "$HIST_FILE"
+                sed -i "s/^description=.*/description=[Mode: ${MODE} | Limit: ${TARGET}%] Thermal-safe 3.0A fast charge & float lock. Tap Action to toggle Web Dashboard (:8765)./" "$MODDIR/module.prop" 2>/dev/null
+                log_msg "Web Dashboard auto-stopped after ${WEB_TIMEOUT}m timeout"
+            fi
+        fi
+    fi
+
+    if [ -f "$MODDIR/httpd.pid" ]; then
+        HIST_TICK=$((HIST_TICK + 1))
+        if [ "$HIST_TICK" -ge 5 ]; then
+            HIST_TICK=0
+            _t=$(cat /sys/class/power_supply/battery/temp 2>/dev/null)
+            _bv=$(cat /sys/class/power_supply/battery/voltage_now 2>/dev/null)
+            _bi=$(cat /sys/class/power_supply/battery/current_now 2>/dev/null)
+            _uv=$(cat /sys/class/power_supply/usb/voltage_now 2>/dev/null)
+            _ui=$(cat /sys/class/power_supply/usb/input_current_now 2>/dev/null)
+            _fcc=$(cat "$FCC_NODE" 2>/dev/null)
+            _pd=$(cat "$PARALLEL_NODE" 2>/dev/null)
+            _byp=0
+            [ "$_pd" = "1" ] && [ -n "$_fcc" ] && [ "$_fcc" -le 150000 ] && _byp=1
+            $AWK -v ts="$(date '+%Y-%m-%d %H:%M:%S')" -v soc="${cap:-0}" -v t="${_t:-0}" \
+                -v bv="${_bv:-0}" -v bi="${_bi:-0}" -v uv="${_uv:-0}" -v ui="${_ui:-0}" \
+                -v fcc="${_fcc:-0}" -v pd="${_pd:-0}" -v mode="$MODE" -v lim="$TARGET" -v byp="$_byp" \
+                'BEGIN { printf "%s,%d,%.1f,%.3f,%.1f,%.2f,%.2f,%.2f,%.2f,%.0f,%d,%s,%d,%d\n", ts, soc, t/10.0, bv/1e6, bi/1e3, (bv/1e6)*(bi/1e6), uv/1e6, ui/1e6, (uv/1e6)*(ui/1e6), fcc/1e3, pd, mode, lim, byp }' \
+                >> "$HIST_FILE" 2>/dev/null
+            HIST_LINES=$((HIST_LINES + 1))
+            HIST_MAX=$((HIST_HOURS * 360))
+            [ "$HIST_MAX" -lt 60 ] && HIST_MAX=360
+            if [ "$HIST_LINES" -ge $((HIST_MAX + 60)) ]; then
+                tail -n "$HIST_MAX" "$HIST_FILE" > "${HIST_FILE}.tmp" 2>/dev/null && mv "${HIST_FILE}.tmp" "$HIST_FILE" 2>/dev/null
+                HIST_LINES="$HIST_MAX"
             fi
         fi
     fi
