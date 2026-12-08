@@ -123,9 +123,9 @@ if [ "$STOP_REQ" = "1" ]; then
     printf '{"ok":true,"stopping":true}\n'
     (
         sleep 1
-        pkill -f "httpd.*8765.*qpro_fastcharge" 2>/dev/null
+        pkill -f "httpd.*-p 8765" 2>/dev/null
         rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" "$HIST_FILE"
-        sed -i "s/^description=.*/description=[Mode: ${MODE} | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge & float lock. Tap Action to toggle Web Dashboard (:8765)./" "$PROP" 2>/dev/null
+        sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:8765).#" "$PROP" 2>/dev/null
     ) >/dev/null 2>&1 &
     exit 0
 fi

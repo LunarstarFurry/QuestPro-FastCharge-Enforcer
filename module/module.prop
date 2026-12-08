@@ -1,6 +1,6 @@
 id=qpro_fastcharge
 name=Quest Pro Fast Charge Enforcer
-version=v1.5.0
-versionCode=10
+version=v1.5.1
+versionCode=11
 author=Lunarstar
 description=[Mode: FORCE 9V | Limit: 80%] Thermal-safe 3.0A fast charge & float lock. Tap Action to toggle Web Dashboard (:8765).

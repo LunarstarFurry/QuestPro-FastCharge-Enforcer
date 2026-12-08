@@ -32,7 +32,12 @@ done
 # Wait for hardware daemons to stabilize
 sleep 5
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.5.0 started" > "$LOG"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.5.1 started" > "$LOG"
+
+# Clean up any stale httpd state left over from before a reboot
+if ! pgrep -f "[h]ttpd.*-p 8765" >/dev/null 2>&1; then
+    rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" /dev/.qpro_history.csv 2>/dev/null
+fi
 
 # Migration: restore write permission on Singularity's charge_limit.sh if locked read-only
 SING_SCRIPT="/data/user/0/com.lumi.singularity/files/charge_limit.sh"
@@ -94,7 +99,7 @@ while true; do
     # Check if disabled or removed in Magisk
     if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; then
         log_msg "Module disabled or removed; restoring defaults and exiting."
-        pkill -f "httpd.*8765.*qpro_fastcharge" 2>/dev/null
+        pkill -f "httpd.*-p 8765" 2>/dev/null
         chmod 644 "$BMS_NODE" 2>/dev/null
         echo 0 > "$PARALLEL_NODE" 2>/dev/null
         echo 4800000 > "$FCC_NODE" 2>/dev/null
@@ -254,9 +259,9 @@ while true; do
             _now=$(date +%s)
             _start=$(cat "$MODDIR/httpd.start" 2>/dev/null)
             if [ -n "$_start" ] && [ $((_now - _start)) -ge $((WEB_TIMEOUT * 60)) ]; then
-                pkill -f "httpd.*8765.*qpro_fastcharge" 2>/dev/null
+                pkill -f "httpd.*-p 8765" 2>/dev/null
                 rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" "$HIST_FILE"
-                sed -i "s/^description=.*/description=[Mode: ${MODE} | Limit: ${TARGET}%] Thermal-safe 3.0A fast charge & float lock. Tap Action to toggle Web Dashboard (:8765)./" "$MODDIR/module.prop" 2>/dev/null
+                sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${TARGET}%] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:8765).#" "$MODDIR/module.prop" 2>/dev/null
                 log_msg "Web Dashboard auto-stopped after ${WEB_TIMEOUT}m timeout"
             fi
         fi

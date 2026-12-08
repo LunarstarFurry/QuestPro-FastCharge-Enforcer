@@ -1,5 +1,5 @@
 #!/system/bin/sh
-MODDIR=${0%/*}
+MODDIR=$(cd "${0%/*}" && pwd)
 CONF="$MODDIR/mode.conf"
 PROP="$MODDIR/module.prop"
 WEBDIR="$MODDIR/web"
@@ -20,7 +20,7 @@ find_busybox() {
 }
 
 is_httpd_running() {
-    pgrep -f "[h]ttpd.*${PORT}.*qpro_fastcharge" >/dev/null 2>&1
+    pgrep -f "[h]ttpd.*-p ${PORT}" >/dev/null 2>&1
 }
 
 MODE="FORCE_9V"
@@ -55,7 +55,7 @@ start_web() {
     sleep 1
 
     if is_httpd_running; then
-        pgrep -f "[h]ttpd.*${PORT}.*qpro_fastcharge" | head -n 1 > "$MODDIR/httpd.pid"
+        pgrep -f "[h]ttpd.*-p ${PORT}" | head -n 1 > "$MODDIR/httpd.pid"
         date +%s > "$MODDIR/httpd.start"
         echo "Web Dashboard: [ STARTED ]"
         echo "  Headset : http://127.0.0.1:${PORT}"
@@ -77,11 +77,11 @@ start_web() {
 }
 
 stop_web() {
-    pkill -f "httpd.*${PORT}.*qpro_fastcharge" 2>/dev/null
+    pkill -f "httpd.*-p ${PORT}" 2>/dev/null
     rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" /dev/.qpro_history.csv
     echo "Web Dashboard: [ STOPPED ]"
     echo "Zero background web overhead. Tap Action to start again."
-    sed -i "s/^description=.*/description=[Mode: ${MODE} | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge & float lock. Tap Action to toggle Web Dashboard (:${PORT})./" "$PROP" 2>/dev/null
+    sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:${PORT}).#" "$PROP" 2>/dev/null
 }
 
 echo "========================================="
