@@ -320,7 +320,7 @@
     <div class="section-head"><h2>Live Hardware Details</h2></div>
     <div class="kv">
       <div><span>Power Source</span><span id="kvSrc">--</span></div>
-      <div><span>PD Contract / PDO</span><span id="kvPd">--</span></div>
+      <div><span>PD / PDO</span><span id="kvPd">--</span></div>
       <div><span>System Rail (VPH)</span><span id="kvVph">--</span></div>
       <div><span>PMIC Die Temp</span><span id="kvDie">--</span></div>
       <div><span>Battery Health</span><span id="kvSoh">--</span></div>
@@ -585,7 +585,10 @@ function render(d, record) {
   }
 
   document.getElementById('soc').textContent = d.soc + '%';
-  document.getElementById('batSub').textContent = d.temp_c.toFixed(1) + ' °C · ' + d.status + ' (' + d.charge_type + ')';
+  const batState = d.bypass_active
+    ? (d.fcc_ma === 0 ? 'Float Bypass (0mA)' : 'Float Bypass')
+    : (d.status + ' (' + d.charge_type + ')');
+  document.getElementById('batSub').textContent = d.temp_c.toFixed(1) + ' °C · ' + batState;
 
   if (d.source === 'USB') {
     document.getElementById('usbW').textContent = d.usb_w.toFixed(2) + ' W';
@@ -646,7 +649,7 @@ function render(d, record) {
   if (d.source === 'USB') {
     document.getElementById('kvPd').textContent = d.pd_contract + (d.active_pdo ? (' (PDO ' + d.active_pdo + ')') : '');
   } else if (d.source === 'DOCK') {
-    document.getElementById('kvPd').textContent = d.dc_pd ? ('Dock PD (' + d.dc_vmax.toFixed(1) + 'V / ' + d.dc_imax.toFixed(1) + 'A max)') : 'Dock (No USB-PD)';
+    document.getElementById('kvPd').textContent = d.dc_pd ? ('Dock (' + d.dc_vmax.toFixed(1) + 'V / ' + d.dc_imax.toFixed(1) + 'A)') : 'Dock (5V)';
   } else {
     document.getElementById('kvPd').textContent = 'None (Unplugged)';
   }
