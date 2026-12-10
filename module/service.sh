@@ -32,7 +32,7 @@ done
 # Wait for hardware daemons to stabilize
 sleep 5
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.5.2 started" > "$LOG"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.5.3 started" > "$LOG"
 
 # Clean up any stale httpd state left over from before a reboot
 if ! pgrep -f "[h]ttpd.*-p 8765" >/dev/null 2>&1; then
@@ -172,11 +172,15 @@ while true; do
     if [ -n "$cap" ]; then
         if [ "$cap" -ge "$TARGET" ]; then
             # Optimal float clamp:
-            # On dock: 50mA at TARGET, 0mA if cap > TARGET (dock micro-float prevents overnight creep past TARGET)
+            # On dock: 50mA at TARGET, switch to 0mA at TARGET+2 (2% hysteresis avoids 80<->81% chatter)
             # On USB (power banks): 100mA clamp ensures power bank stays awake
             FLOAT_FCC=100000
             if [ "$(cat "$DC_PRESENT" 2>/dev/null)" = "1" ]; then
-                if [ "$cap" -gt "$TARGET" ]; then
+                if [ "$cap" -ge $((TARGET + 2)) ]; then
+                    FLOAT_FCC=0
+                elif [ "$cap" -le "$TARGET" ]; then
+                    FLOAT_FCC=50000
+                elif [ "$CURRENT_FLOAT_FCC" = "0" ]; then
                     FLOAT_FCC=0
                 else
                     FLOAT_FCC=50000
