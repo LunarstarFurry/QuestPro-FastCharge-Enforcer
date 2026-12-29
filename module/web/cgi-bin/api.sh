@@ -26,16 +26,21 @@ LIMIT=80
 LED_MODE="AUTO"
 HIST_HOURS=2
 WEB_TIMEOUT=30
+WEB_BIND="0.0.0.0"
+WEB_ON_BOOT=0
 [ -f "$CONF" ] && . "$CONF"
 [ -z "$MODE" ] && MODE="FORCE_9V"
 [ -z "$LIMIT" ] && LIMIT=80
 [ -z "$LED_MODE" ] && LED_MODE="AUTO"
 [ -z "$HIST_HOURS" ] && HIST_HOURS=2
 [ -z "$WEB_TIMEOUT" ] && WEB_TIMEOUT=30
+[ -z "$WEB_BIND" ] && WEB_BIND="0.0.0.0"
+[ -z "$WEB_ON_BOOT" ] && WEB_ON_BOOT=0
 
 # Parse QUERY_STRING (key=val&key2=val2)
 HIST_FILE="/dev/.qpro_history.csv"
 CHANGED=0
+BIND_CHANGED=0
 STOP_REQ=0
 HIST_REQ=0
 CLEAR_REQ=0
@@ -55,7 +60,7 @@ if [ -n "$QUERY_STRING" ]; then
                 case "$v" in
                     ''|*[!0-9]*) ;;
                     *)
-                        if [ "$v" -ge 60 ] && [ "$v" -le 100 ]; then
+                        if [ "$v" -eq 0 ] || { [ "$v" -ge 60 ] && [ "$v" -le 100 ]; }; then
                             LIMIT="$v"
                             CHANGED=1
                         fi
@@ -88,6 +93,22 @@ if [ -n "$QUERY_STRING" ]; then
                             CHANGED=1
                         fi
                         ;;
+                esac
+                ;;
+            web_bind)
+                case "$v" in
+                    0.0.0.0|127.0.0.1)
+                        if [ "$WEB_BIND" != "$v" ]; then
+                            WEB_BIND="$v"
+                            CHANGED=1
+                            BIND_CHANGED=1
+                        fi
+                        ;;
+                esac
+                ;;
+            web_on_boot)
+                case "$v" in
+                    0|1) WEB_ON_BOOT="$v"; CHANGED=1 ;;
                 esac
                 ;;
             stop)
@@ -123,15 +144,18 @@ if [ "$STOP_REQ" = "1" ]; then
     printf '{"ok":true,"stopping":true}\n'
     (
         sleep 1
-        pkill -f "httpd.*-p 8765" 2>/dev/null
+        pkill -f "httpd.*-p .*8765" 2>/dev/null
         rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" "$HIST_FILE"
-        sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:8765).#" "$PROP" 2>/dev/null
+        _lim_txt="${LIMIT}%"
+        [ "$LIMIT" = "0" ] && _lim_txt="OFF"
+        sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${_lim_txt}] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:8765).#" "$PROP" 2>/dev/null
     ) >/dev/null 2>&1 &
     exit 0
 fi
 
 if [ "$CHANGED" = "1" ]; then
-    printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\nHIST_HOURS=%s\nWEB_TIMEOUT=%s\n" "$MODE" "$LIMIT" "$LED_MODE" "$HIST_HOURS" "$WEB_TIMEOUT" > "$CONF"
+    printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\nHIST_HOURS=%s\nWEB_TIMEOUT=%s\nWEB_BIND=%s\nWEB_ON_BOOT=%s\n" \
+        "$MODE" "$LIMIT" "$LED_MODE" "$HIST_HOURS" "$WEB_TIMEOUT" "$WEB_BIND" "$WEB_ON_BOOT" > "$CONF"
     if [ "$MODE" = "PPS" ]; then
         resetprop -n persist.vendor.pps.disallowed 0 2>/dev/null
     else
@@ -158,7 +182,15 @@ if [ "$CHANGED" = "1" ]; then
     chmod 444 "$BMS_NODE" 2>/dev/null
 
     _ip=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
-    sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${LIMIT}% | WebUI: http://${_ip:-127.0.0.1}:8765] Tap Action to stop Web Dashboard.#" "$PROP" 2>/dev/null
+    _lim_txt="${LIMIT}%"
+    [ "$LIMIT" = "0" ] && _lim_txt="OFF"
+    _url="http://${_ip:-127.0.0.1}:8765"
+    [ "$WEB_BIND" = "127.0.0.1" ] && _url="http://127.0.0.1:8765"
+    sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${_lim_txt} | WebUI: ${_url}] Tap Action to stop Web Dashboard.#" "$PROP" 2>/dev/null
+
+    if [ "$BIND_CHANGED" = "1" ]; then
+        touch "$MODDIR/httpd.restart" 2>/dev/null
+    fi
 fi
 
 # Collect live telemetry
@@ -223,7 +255,9 @@ LED_TARGET=$((LIMIT - 5))
 [ "$LIMIT" -ge 100 ] && LED_TARGET=$((LIMIT - 10))
 [ "$LED_TARGET" -lt 0 ] && LED_TARGET=0
 
-if [ "$LED_MODE" = "OFF" ]; then
+if [ "$LIMIT" = "0" ]; then
+    led_state="STOCK"
+elif [ "$LED_MODE" = "OFF" ]; then
     led_state="OFF"
 elif pgrep -f "[c]ustom_led" >/dev/null 2>&1 || pgrep -f "[p]ower_led" >/dev/null 2>&1 || pgrep -f "[r]gb_led" >/dev/null 2>&1; then
     led_state="YIELDED"
@@ -257,6 +291,8 @@ $AWK \
     -v led_mode="$LED_MODE" \
     -v hist_hours="$HIST_HOURS" \
     -v web_timeout="$WEB_TIMEOUT" \
+    -v web_bind="$WEB_BIND" \
+    -v web_on_boot="$WEB_ON_BOOT" \
     -v web_rem="$web_rem" \
     -v led_state="$led_state" \
     -v led_target="$LED_TARGET" \
@@ -296,8 +332,8 @@ $AWK \
     -v log_tail="$log_tail" \
     'BEGIN {
         gsub(/__NL__/, "\\n", log_tail);
-        printf "{\"ok\":true,\"mode\":\"%s\",\"limit\":%d,\"led_mode\":\"%s\",\"hist_hours\":%d,\"web_timeout\":%d,\"web_rem_sec\":%d,\"led_state\":\"%s\",\"led_target\":%d,\"soc\":%d,\"status\":\"%s\",\"charge_type\":\"%s\",\"temp_c\":%.1f,\"bat_v\":%.3f,\"bat_ma\":%.1f,\"bat_w\":%.2f,\"usb_v\":%.2f,\"usb_a\":%.2f,\"usb_w\":%.2f,\"source\":\"%s\",\"usb_online\":%d,\"dc_present\":%d,\"dc_vmax\":%.1f,\"dc_imax\":%.1f,\"dc_pd\":%d,\"fcc_ma\":%.0f,\"parallel_disable\":%d,\"input_suspend\":%d,\"charge_profile\":%d,\"hmt_worn\":%d,\"pd_contract\":\"%s\",\"active_pdo\":%d,\"bypass_active\":%d,\"daemon_pid\":\"%s\",\"ip\":\"%s\",\"soh\":%d,\"cycles\":%d,\"chg_temp_c\":%.1f,\"die_health\":\"%s\",\"vph_v\":%.3f,\"conn_health\":\"%s\",\"moisture\":%d,\"chg_cnt_mah\":%.0f,\"chg_design_mah\":%.0f,\"log_tail\":\"%s\"}\n",
-        mode, limit, led_mode, hist_hours, web_timeout, web_rem, led_state, led_target,
+        printf "{\"ok\":true,\"mode\":\"%s\",\"limit\":%d,\"led_mode\":\"%s\",\"hist_hours\":%d,\"web_timeout\":%d,\"web_bind\":\"%s\",\"web_on_boot\":%d,\"web_rem_sec\":%d,\"led_state\":\"%s\",\"led_target\":%d,\"soc\":%d,\"status\":\"%s\",\"charge_type\":\"%s\",\"temp_c\":%.1f,\"bat_v\":%.3f,\"bat_ma\":%.1f,\"bat_w\":%.2f,\"usb_v\":%.2f,\"usb_a\":%.2f,\"usb_w\":%.2f,\"source\":\"%s\",\"usb_online\":%d,\"dc_present\":%d,\"dc_vmax\":%.1f,\"dc_imax\":%.1f,\"dc_pd\":%d,\"fcc_ma\":%.0f,\"parallel_disable\":%d,\"input_suspend\":%d,\"charge_profile\":%d,\"hmt_worn\":%d,\"pd_contract\":\"%s\",\"active_pdo\":%d,\"bypass_active\":%d,\"daemon_pid\":\"%s\",\"ip\":\"%s\",\"soh\":%d,\"cycles\":%d,\"chg_temp_c\":%.1f,\"die_health\":\"%s\",\"vph_v\":%.3f,\"conn_health\":\"%s\",\"moisture\":%d,\"chg_cnt_mah\":%.0f,\"chg_design_mah\":%.0f,\"log_tail\":\"%s\"}\n",
+        mode, limit, led_mode, hist_hours, web_timeout, web_bind, web_on_boot, web_rem, led_state, led_target,
         soc, status, chg_type, temp/10.0,
         bv/1000000.0, bi/1000.0, (bv/1000000.0)*(bi/1000000.0),
         uv/1000000.0, ui/1000000.0, (uv/1000000.0)*(ui/1000000.0),

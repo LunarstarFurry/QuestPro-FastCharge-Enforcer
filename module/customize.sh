@@ -8,7 +8,7 @@ set_perm "$MODPATH/web/cgi-bin/api.sh" 0 0 0755
 set_perm "$MODPATH/web/index.html" 0 0 0644
 
 ui_print "- Initializing default mode: FORCE_9V (Limit: 80%, LED: AUTO, History: 2h, Web Timeout: 30m)"
-printf "MODE=FORCE_9V\nLIMIT=80\nLED_MODE=AUTO\nHIST_HOURS=2\nWEB_TIMEOUT=30\n" > "$MODPATH/mode.conf"
+printf "MODE=FORCE_9V\nLIMIT=80\nLED_MODE=AUTO\nHIST_HOURS=2\nWEB_TIMEOUT=30\nWEB_BIND=0.0.0.0\nWEB_ON_BOOT=0\n" > "$MODPATH/mode.conf"
 
 SING_SCRIPT="/data/user/0/com.lumi.singularity/files/charge_limit.sh"
 if [ -f "$SING_SCRIPT" ]; then

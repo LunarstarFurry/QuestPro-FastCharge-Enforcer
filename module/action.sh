@@ -20,18 +20,24 @@ find_busybox() {
 }
 
 is_httpd_running() {
-    pgrep -f "[h]ttpd.*-p ${PORT}" >/dev/null 2>&1
+    pgrep -f "[h]ttpd.*-p .*${PORT}" >/dev/null 2>&1
 }
 
 MODE="FORCE_9V"
 LIMIT=80
 LED_MODE="AUTO"
+HIST_HOURS=2
 WEB_TIMEOUT=30
+WEB_BIND="0.0.0.0"
+WEB_ON_BOOT=0
 [ -f "$CONF" ] && . "$CONF"
 [ -z "$MODE" ] && MODE="FORCE_9V"
 [ -z "$LIMIT" ] && LIMIT=80
 [ -z "$LED_MODE" ] && LED_MODE="AUTO"
+[ -z "$HIST_HOURS" ] && HIST_HOURS=2
 [ -z "$WEB_TIMEOUT" ] && WEB_TIMEOUT=30
+[ -z "$WEB_BIND" ] && WEB_BIND="0.0.0.0"
+[ -z "$WEB_ON_BOOT" ] && WEB_ON_BOOT=0
 
 IP=$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
 
@@ -51,22 +57,34 @@ start_web() {
     fi
 
     chmod 755 "$WEBDIR/cgi-bin/api.sh" 2>/dev/null
-    "$BB" httpd -p "$PORT" -h "$WEBDIR"
+    if [ "$WEB_BIND" = "127.0.0.1" ]; then
+        "$BB" httpd -p "127.0.0.1:${PORT}" -h "$WEBDIR"
+    else
+        "$BB" httpd -p "$PORT" -h "$WEBDIR"
+    fi
     sleep 1
 
     if is_httpd_running; then
-        pgrep -f "[h]ttpd.*-p ${PORT}" | head -n 1 > "$MODDIR/httpd.pid"
+        pgrep -f "[h]ttpd.*-p .*${PORT}" | head -n 1 > "$MODDIR/httpd.pid"
         date +%s > "$MODDIR/httpd.start"
+        _lim_txt="${LIMIT}%"
+        [ "$LIMIT" = "0" ] && _lim_txt="OFF"
         echo "Web Dashboard: [ STARTED ]"
         echo "  Headset : http://127.0.0.1:${PORT}"
-        [ -n "$IP" ] && echo "  LAN     : http://${IP}:${PORT}"
+        if [ "$WEB_BIND" = "127.0.0.1" ]; then
+            echo "  Bind    : Local Only (127.0.0.1)"
+            _url="http://127.0.0.1:${PORT}"
+        else
+            [ -n "$IP" ] && echo "  LAN     : http://${IP}:${PORT}"
+            _url="http://${IP:-127.0.0.1}:${PORT}"
+        fi
         if [ "$WEB_TIMEOUT" -gt 0 ] 2>/dev/null; then
             echo "  Timeout : Auto-stops after ${WEB_TIMEOUT} min (configurable in WebUI)"
         else
             echo "  Timeout : Disabled (stays on until stopped)"
         fi
         echo "Tap Action again (or Stop on page) to shut it down."
-        sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${LIMIT}% | WebUI: http://${IP:-127.0.0.1}:${PORT}] Tap Action to stop Web Dashboard.#" "$PROP" 2>/dev/null
+        sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${_lim_txt} | WebUI: ${_url}] Tap Action to stop Web Dashboard.#" "$PROP" 2>/dev/null
         if [ "$open_browser" = "1" ]; then
             am start -a android.intent.action.VIEW -d "http://127.0.0.1:${PORT}" >/dev/null 2>&1 &
         fi
@@ -77,11 +95,13 @@ start_web() {
 }
 
 stop_web() {
-    pkill -f "httpd.*-p ${PORT}" 2>/dev/null
+    pkill -f "httpd.*-p .*${PORT}" 2>/dev/null
     rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" /dev/.qpro_history.csv
     echo "Web Dashboard: [ STOPPED ]"
     echo "Zero background web overhead. Tap Action to start again."
-    sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${LIMIT}%] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:${PORT}).#" "$PROP" 2>/dev/null
+    _lim_txt="${LIMIT}%"
+    [ "$LIMIT" = "0" ] && _lim_txt="OFF"
+    sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${_lim_txt}] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:${PORT}).#" "$PROP" 2>/dev/null
 }
 
 echo "========================================="
@@ -102,10 +122,27 @@ case "$1" in
             echo "Web Dashboard : STOPPED"
         fi
         ;;
+    off|OFF|0)
+        LIMIT=0
+        printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\nHIST_HOURS=%s\nWEB_TIMEOUT=%s\nWEB_BIND=%s\nWEB_ON_BOOT=%s\n" "$MODE" "$LIMIT" "$LED_MODE" "$HIST_HOURS" "$WEB_TIMEOUT" "$WEB_BIND" "$WEB_ON_BOOT" > "$CONF"
+        echo "Updated Charge Limit -> OFF (9V-only mode, Mode: ${MODE})"
+        ;;
     80|90|100)
         LIMIT="$1"
-        printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\n" "$MODE" "$LIMIT" "$LED_MODE" > "$CONF"
+        printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\nHIST_HOURS=%s\nWEB_TIMEOUT=%s\nWEB_BIND=%s\nWEB_ON_BOOT=%s\n" "$MODE" "$LIMIT" "$LED_MODE" "$HIST_HOURS" "$WEB_TIMEOUT" "$WEB_BIND" "$WEB_ON_BOOT" > "$CONF"
         echo "Updated Charge Limit -> ${LIMIT}% (Mode: ${MODE})"
+        ;;
+    web-local)
+        WEB_BIND="127.0.0.1"
+        printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\nHIST_HOURS=%s\nWEB_TIMEOUT=%s\nWEB_BIND=%s\nWEB_ON_BOOT=%s\n" "$MODE" "$LIMIT" "$LED_MODE" "$HIST_HOURS" "$WEB_TIMEOUT" "$WEB_BIND" "$WEB_ON_BOOT" > "$CONF"
+        stop_web >/dev/null
+        start_web 0
+        ;;
+    web-lan)
+        WEB_BIND="0.0.0.0"
+        printf "MODE=%s\nLIMIT=%s\nLED_MODE=%s\nHIST_HOURS=%s\nWEB_TIMEOUT=%s\nWEB_BIND=%s\nWEB_ON_BOOT=%s\n" "$MODE" "$LIMIT" "$LED_MODE" "$HIST_HOURS" "$WEB_TIMEOUT" "$WEB_BIND" "$WEB_ON_BOOT" > "$CONF"
+        stop_web >/dev/null
+        start_web 0
         ;;
     9v|9V|force_9v|FORCE_9V)
         MODE="FORCE_9V"

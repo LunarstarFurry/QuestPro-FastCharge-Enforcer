@@ -32,11 +32,19 @@ done
 # Wait for hardware daemons to stabilize
 sleep 5
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.5.3 started" > "$LOG"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Quest Pro Fast Charge Enforcer Daemon v1.6.0 started" > "$LOG"
 
 # Clean up any stale httpd state left over from before a reboot
-if ! pgrep -f "[h]ttpd.*-p 8765" >/dev/null 2>&1; then
+if ! pgrep -f "[h]ttpd.*-p .*8765" >/dev/null 2>&1; then
     rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" /dev/.qpro_history.csv 2>/dev/null
+fi
+
+# Auto-start Web Dashboard on boot if enabled in mode.conf
+_boot_web=0
+[ -f "$CONF" ] && _boot_web=$(sed -n 's/^WEB_ON_BOOT=//p' "$CONF" 2>/dev/null | head -n 1)
+if [ "$_boot_web" = "1" ] && ! pgrep -f "[h]ttpd.*-p .*8765" >/dev/null 2>&1; then
+    sh "$MODDIR/action.sh" web-on >/dev/null 2>&1 &
+    log_msg "Auto-started Web Dashboard on boot (WEB_ON_BOOT=1)"
 fi
 
 # Migration: restore write permission on Singularity's charge_limit.sh if locked read-only
@@ -99,7 +107,7 @@ while true; do
     # Check if disabled or removed in Magisk
     if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; then
         log_msg "Module disabled or removed; restoring defaults and exiting."
-        pkill -f "httpd.*-p 8765" 2>/dev/null
+        pkill -f "httpd.*-p .*8765" 2>/dev/null
         chmod 644 "$BMS_NODE" 2>/dev/null
         echo 0 > "$PARALLEL_NODE" 2>/dev/null
         echo 4800000 > "$FCC_NODE" 2>/dev/null
@@ -163,14 +171,22 @@ while true; do
         fi
     fi
 
-    # 4. Smart Float Bypass Management (80% or 100% Lock from mode.conf)
+    # 4. Smart Float Bypass Management (60-100% Lock, or 0 = OFF / 9V-only mode)
     TARGET="$LIMIT"
     [ -z "$TARGET" ] && TARGET=80
     LOW=$((TARGET - 4))
 
     cap=$(cat "$CAP_NODE" 2>/dev/null)
     if [ -n "$cap" ]; then
-        if [ "$cap" -ge "$TARGET" ]; then
+        if [ "$TARGET" = "0" ]; then
+            if [ "$STATE" != "STOCK_9V" ]; then
+                echo 0 > "$PARALLEL_NODE" 2>/dev/null
+                echo 4800000 > "$FCC_NODE" 2>/dev/null
+                STATE="STOCK_9V"
+                CURRENT_FLOAT_FCC=0
+                log_msg "Charge limit OFF (9V-only mode): Restored stock charging (Aux on, 4.8A)"
+            fi
+        elif [ "$cap" -ge "$TARGET" ]; then
             # Optimal float clamp:
             # On dock: 50mA at TARGET, switch to 0mA at TARGET+2 (2% hysteresis avoids 80<->81% chatter)
             # On USB (power banks): 100mA clamp ensures power bank stays awake
@@ -224,8 +240,8 @@ while true; do
         fi
 
         # 5. Charging Indicator Management (Dynamic Dim Green LED: TARGET-5%, or 90% when TARGET=100%)
-        # Yield LED control if LED_MODE=OFF or Singularity custom/power/rgb LED script is running
-        if [ "$LED_MODE" = "OFF" ]; then
+        # Yield LED control if LIMIT=0 (9V-only), LED_MODE=OFF, or Singularity custom/power/rgb LED script is running
+        if [ "$TARGET" = "0" ] || [ "$LED_MODE" = "OFF" ]; then
             if [ "$LED_OVERRIDDEN" = "1" ]; then
                 echo 0 > "$LED_GREEN" 2>/dev/null
                 LED_OVERRIDDEN=0
@@ -263,13 +279,21 @@ while true; do
         fi
     fi
 
-    # 6. Web Dashboard Auto-Stop Timeout & RAM-only session history (every 10s, ONLY while Web Dashboard is ON)
+    # 6. Web Dashboard Restart / Auto-Stop Timeout & RAM-only session history
+    if [ -f "$MODDIR/httpd.restart" ]; then
+        rm -f "$MODDIR/httpd.restart"
+        pkill -9 -f "httpd.*-p .*8765" 2>/dev/null
+        sleep 1
+        sh "$MODDIR/action.sh" web-on >/dev/null 2>&1
+        log_msg "Restarted Web Dashboard after bind address change"
+    fi
+
     if [ -f "$MODDIR/httpd.pid" ]; then
         if [ "$WEB_TIMEOUT" -gt 0 ] 2>/dev/null && [ -f "$MODDIR/httpd.start" ]; then
             _now=$(date +%s)
             _start=$(cat "$MODDIR/httpd.start" 2>/dev/null)
             if [ -n "$_start" ] && [ $((_now - _start)) -ge $((WEB_TIMEOUT * 60)) ]; then
-                pkill -f "httpd.*-p 8765" 2>/dev/null
+                pkill -f "httpd.*-p .*8765" 2>/dev/null
                 rm -f "$MODDIR/httpd.pid" "$MODDIR/httpd.start" "$HIST_FILE"
                 sed -i "s#^description=.*#description=[Mode: ${MODE} | Limit: ${TARGET}%] Thermal-safe 3.0A fast charge and float lock. Tap Action to toggle Web Dashboard (:8765).#" "$MODDIR/module.prop" 2>/dev/null
                 log_msg "Web Dashboard auto-stopped after ${WEB_TIMEOUT}m timeout"
