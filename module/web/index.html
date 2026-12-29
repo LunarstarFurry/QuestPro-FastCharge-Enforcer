@@ -269,8 +269,9 @@
     </div>
 
     <div class="ctrl-group">
-      <div class="ctrl-label">Charge Limit Target: <span id="limitLabel">--%</span></div>
+      <div class="ctrl-label">Charge Limit Target: <span id="limitLabel">--</span></div>
       <div class="row">
+        <button id="btnOff" onclick="setCfg({limit:0})">OFF (Stock)</button>
         <button id="btn80" onclick="setCfg({limit:80})">80%</button>
         <button id="btn90" onclick="setCfg({limit:90})">90%</button>
         <button id="btn100" onclick="setCfg({limit:100})">100%</button>
@@ -313,6 +314,15 @@
         <button class="sm" id="btnT0" onclick="setCfg({timeout:0})">Never</button>
       </div>
     </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">Webserver Access &amp; Boot</div>
+      <div class="row">
+        <button class="sm" id="btnBindLan" onclick="setCfg({web_bind:'0.0.0.0'})">LAN (0.0.0.0)</button>
+        <button class="sm" id="btnBindLocal" onclick="setCfg({web_bind:'127.0.0.1'})">Local Only (127.0.0.1)</button>
+        <button class="sm" id="btnBootToggle" onclick="setCfg({web_on_boot: webOnBoot ? 0 : 1})">Start on Boot: OFF</button>
+      </div>
+    </div>
   </div>
 
   <div>
@@ -346,6 +356,7 @@
 <script>
 let busy = false;
 let stopped = false;
+let webOnBoot = 0;
 let chartMode = 'power';
 const MAX_SAMPLES = 10000;
 const history = [];
@@ -576,8 +587,9 @@ function drawChart() {
 
 function render(d, record) {
   const pill = document.getElementById('statusPill');
+  const limTxt = d.limit === 0 ? 'Limit OFF' : (d.limit + '%');
   if (d.daemon_pid) {
-    pill.textContent = 'Daemon Active · ' + d.mode + ' · ' + d.limit + '%';
+    pill.textContent = 'Daemon Active · ' + d.mode + ' · ' + limTxt;
     pill.className = 'pill ok';
   } else {
     pill.textContent = 'Daemon Stopped';
@@ -607,16 +619,25 @@ function render(d, record) {
   document.getElementById('batW').textContent = (d.bat_w >= 0 ? '+' : '') + d.bat_w.toFixed(2) + ' W';
   document.getElementById('batRailSub').textContent = d.bat_v.toFixed(3) + ' V @ ' + sign + Math.round(d.bat_ma) + ' mA';
 
-  document.getElementById('bypassVal').textContent = d.bypass_active ? (d.limit + '% FLOAT BYPASS') : 'FAST CHARGE';
+  document.getElementById('bypassVal').textContent = d.limit === 0
+    ? (d.mode === 'PPS' ? 'PPS ONLY (STOCK)' : '9V ONLY (STOCK)')
+    : (d.bypass_active ? (d.limit + '% FLOAT BYPASS') : 'FAST CHARGE');
   document.getElementById('bypassSub').textContent = 'FCC: ' + d.fcc_ma + ' mA · Aux: ' + (d.parallel_disable ? 'OFF' : 'ON');
 
   document.getElementById('btn9v').className = d.mode === 'FORCE_9V' ? 'active' : '';
   document.getElementById('btnPps').className = d.mode === 'PPS' ? 'active' : '';
+  document.getElementById('btnOff').className = d.limit === 0 ? 'active' : '';
   document.getElementById('btn80').className = d.limit === 80 ? 'active' : '';
   document.getElementById('btn90').className = d.limit === 90 ? 'active' : '';
   document.getElementById('btn100').className = d.limit === 100 ? 'active' : '';
   document.getElementById('btnLedAuto').className = d.led_mode === 'AUTO' ? 'active' : '';
   document.getElementById('btnLedOff').className = d.led_mode === 'OFF' ? 'active' : '';
+  document.getElementById('btnBindLan').className = 'sm' + (d.web_bind !== '127.0.0.1' ? ' active' : '');
+  document.getElementById('btnBindLocal').className = 'sm' + (d.web_bind === '127.0.0.1' ? ' active' : '');
+  webOnBoot = d.web_on_boot ? 1 : 0;
+  const bootBtn = document.getElementById('btnBootToggle');
+  bootBtn.className = 'sm' + (webOnBoot ? ' active' : '');
+  bootBtn.textContent = 'Start on Boot: ' + (webOnBoot ? 'ON' : 'OFF');
 
   document.getElementById('btnH1').className = 'sm' + (d.hist_hours === 1 ? ' active' : '');
   document.getElementById('btnH2').className = 'sm' + (d.hist_hours === 2 ? ' active' : '');
@@ -641,8 +662,12 @@ function render(d, record) {
 
   const slider = document.getElementById('limitSlider');
   if (document.activeElement !== slider) {
-    slider.value = d.limit;
-    document.getElementById('limitLabel').textContent = d.limit + '%';
+    if (d.limit === 0) {
+      document.getElementById('limitLabel').textContent = 'OFF (Stock Charging)';
+    } else {
+      slider.value = d.limit;
+      document.getElementById('limitLabel').textContent = d.limit + '%';
+    }
   }
 
   document.getElementById('kvSrc').textContent = d.source;
@@ -661,7 +686,7 @@ function render(d, record) {
   document.getElementById('kvProf').textContent = d.charge_profile + (d.charge_profile === 0 ? ' (Unlocked)' : ' (Throttled)');
   document.getElementById('kvSusp').textContent = d.input_suspend ? '1 (Suspended)' : '0 (Active)';
   document.getElementById('kvHmt').textContent = d.hmt_worn ? 'YES' : 'NO';
-  document.getElementById('kvLed').textContent = d.led_state + (d.led_mode === 'AUTO' ? (' (>= ' + d.led_target + '%)') : '');
+  document.getElementById('kvLed').textContent = d.led_state + (d.limit > 0 && d.led_mode === 'AUTO' ? (' (>= ' + d.led_target + '%)') : '');
   document.getElementById('kvPid').textContent = d.daemon_pid || 'STOPPED';
   document.getElementById('kvIp').textContent = d.ip ? (d.ip + ':8765') : '127.0.0.1:8765';
   const logEl = document.getElementById('logBox');
